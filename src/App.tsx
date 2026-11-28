@@ -21,6 +21,8 @@ const SuppliesPage = lazy(() => import('./pages/SuppliesPage'))
 const ExpensesPage = lazy(() => import('./pages/ExpensesPage'))
 const DashboardPage = lazy(() => import('./pages/DashboardPage'))
 const HistoryPage = lazy(() => import('./pages/HistoryPage'))
+const PublicOrderPage = lazy(() => import('./pages/PublicOrderPage'))
+const PublicOrderStatusPage = lazy(() => import('./pages/PublicOrderPage').then((m) => ({ default: m.PublicOrderStatusPage })))
 
 function Protected({ children, owner = false, bare = false }: { children: ReactNode; owner?: boolean; bare?: boolean }) {
   const { session, profile, loading, isOwner, profileError, signOut } = useAuth()
@@ -72,6 +74,8 @@ function AppRoutes() {
     <Routes>
       <Route path="/" element={<Home />} />
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/pedir" element={<Suspense fallback={<Loading />}><PublicOrderPage /></Suspense>} />
+      <Route path="/pedir/:id" element={<Suspense fallback={<Loading />}><PublicOrderStatusPage /></Suspense>} />
       <Route path="/caja" element={<Protected><OpenOrdersPage /></Protected>} />
       <Route path="/caja/nuevo" element={<Protected><OrderEditorPage /></Protected>} />
       <Route path="/caja/pedido/:id" element={<Protected><OrderDetailPage /></Protected>} />

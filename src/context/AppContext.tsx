@@ -17,6 +17,11 @@ const DEFAULT_SETTINGS: Settings = {
   low_margin_pct: 30,
   kitchen_warn_min: 10,
   kitchen_late_min: 20,
+  online_orders_enabled: true,
+  delivery_enabled: true,
+  delivery_fee: 0,
+  whatsapp_number: '',
+  transfer_info: '',
 }
 
 interface AppState {
@@ -95,7 +100,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const reloadSettings = useCallback(async () => {
     const { data } = await supabase.from('settings').select('*').eq('id', 1).maybeSingle()
     if (data) {
-      const s = { ...DEFAULT_SETTINGS, ...(data as Settings), low_margin_pct: Number(data.low_margin_pct) }
+      const s = { ...DEFAULT_SETTINGS, ...(data as Settings), low_margin_pct: Number(data.low_margin_pct), delivery_fee: Number(data.delivery_fee ?? 0) }
       setSettings(s)
       writeJSON('bar.settings', s)
     }

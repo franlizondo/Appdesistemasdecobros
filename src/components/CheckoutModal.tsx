@@ -21,7 +21,7 @@ export function CheckoutModal({ order, open, onClose, onDone }: { order: Order; 
 
   useEffect(() => {
     if (open) {
-      setMethod(null)
+      setMethod(order.payment_note?.startsWith('Paga por transferencia') ? 'transferencia' : null)
       setReceived('')
       setError(null)
     }
@@ -64,6 +64,7 @@ export function CheckoutModal({ order, open, onClose, onDone }: { order: Order; 
         <p className="text-ink-2">Total a cobrar · Pedido #{order.number}</p>
         <p className="text-5xl font-extrabold tracking-tight">{money(order.total)}</p>
       </div>
+      {order.payment_note && <p className="mb-3 rounded-xl bg-accent-soft px-4 py-2.5 font-semibold text-accent">{order.payment_note}</p>}
       <div className="grid grid-cols-2 gap-2.5">
         {PAYMENT_METHODS.map((m) => (
           <button

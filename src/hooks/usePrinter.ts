@@ -53,6 +53,7 @@ export function usePrinter() {
           {
             barName: settings.bar_name, number: order.number, seq: ticket.seq, type: order.type,
             tableNumber: order.table_number, customerName: order.customer_name, createdAt: ticket.created_at, items, reprint: true,
+            phone: order.customer_phone, address: order.delivery_address, paymentNote: order.payment_note,
           },
           device,
         ),

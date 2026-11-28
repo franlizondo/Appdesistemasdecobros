@@ -85,6 +85,12 @@ create table if not exists public.settings (
   kitchen_late_min  int     not null default 20 check (kitchen_late_min > 0),
   updated_at        timestamptz not null default now()
 );
+-- Pedidos por link (WhatsApp) y delivery
+alter table public.settings add column if not exists online_orders_enabled boolean not null default true;
+alter table public.settings add column if not exists delivery_enabled boolean not null default true;
+alter table public.settings add column if not exists delivery_fee numeric(12, 2) not null default 0;
+alter table public.settings add column if not exists whatsapp_number text not null default '';
+alter table public.settings add column if not exists transfer_info text not null default '';
 insert into public.settings (id) values (1) on conflict (id) do nothing;
 
 -- Día de trabajo actual (hora de Argentina). Si el bar cierra a la madrugada,
@@ -240,7 +246,7 @@ create table if not exists public.orders (
   client_id      uuid unique,                       -- evita duplicados al reintentar sin internet
   business_day   date not null,
   number         int  not null,                     -- número correlativo del día
-  type           text not null check (type in ('mesa', 'barra', 'llevar')),
+  type           text not null check (type in ('mesa', 'barra', 'llevar', 'delivery')),
   table_number   int,
   customer_name  text,
   status         text not null default 'abierto' check (status in ('abierto', 'cerrado', 'anulado')),
@@ -257,6 +263,16 @@ create table if not exists public.orders (
   voided_by      uuid references public.profiles (id) on delete set null,
   unique (business_day, number)
 );
+-- Datos de retiro / delivery (se agregan si la tabla ya existía)
+alter table public.orders add column if not exists customer_phone   text;
+alter table public.orders add column if not exists delivery_address text;
+alter table public.orders add column if not exists delivery_fee     numeric(12, 2) not null default 0;
+alter table public.orders add column if not exists source           text not null default 'local';
+alter table public.orders add column if not exists payment_note     text;
+alter table public.orders drop constraint if exists orders_type_check;
+alter table public.orders add constraint orders_type_check check (type in ('mesa', 'barra', 'llevar', 'delivery'));
+alter table public.orders drop constraint if exists orders_source_check;
+alter table public.orders add constraint orders_source_check check (source in ('local', 'web'));
 create index if not exists orders_day_idx on public.orders (business_day);
 create index if not exists orders_status_idx on public.orders (status);
 create unique index if not exists orders_one_open_per_table
@@ -316,6 +332,8 @@ begin
   update public.orders
      set total = coalesce((select sum(quantity * unit_price) from public.order_items
                            where order_id = v_order and status = 'activo'), 0)
+                 + case when exists (select 1 from public.order_items where order_id = v_order and status = 'activo')
+                        then delivery_fee else 0 end
    where id = v_order;
   return null;
 end;
@@ -346,6 +364,175 @@ create trigger kitchen_tickets_times
   for each row execute function public.ticket_status_times();
 
 -- ---------------------------------------------------------------------
+-- 6 bis. PEDIDOS POR LINK (los hace el cliente desde el celular)
+-- ---------------------------------------------------------------------
+create table if not exists public.web_orders (
+  id             uuid primary key default gen_random_uuid(),
+  created_at     timestamptz not null default now(),
+  customer_name  text not null,
+  customer_phone text not null,
+  mode           text not null check (mode in ('retiro', 'delivery')),
+  address        text,
+  notes          text,
+  payment        text not null check (payment in ('transferencia', 'al_retirar')),
+  items          jsonb not null,               -- productos con el precio del momento
+  subtotal       numeric(12, 2) not null,
+  delivery_fee   numeric(12, 2) not null default 0,
+  total          numeric(12, 2) not null,
+  status         text not null default 'nuevo' check (status in ('nuevo', 'aceptado', 'rechazado')),
+  reject_reason  text,
+  eta_minutes    int,
+  order_id       uuid references public.orders (id) on delete set null,
+  handled_by     uuid references public.profiles (id) on delete set null,
+  handled_at     timestamptz
+);
+create index if not exists web_orders_status_idx on public.web_orders (status, created_at);
+create index if not exists web_orders_phone_idx on public.web_orders (customer_phone, created_at);
+
+-- Menú público (sin costos) para la página de pedidos
+create or replace function public.public_menu()
+returns jsonb language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+    'bar_name', s.bar_name,
+    'online_orders_enabled', s.online_orders_enabled,
+    'delivery_enabled', s.delivery_enabled,
+    'delivery_fee', s.delivery_fee,
+    'whatsapp_number', s.whatsapp_number,
+    'transfer_info', s.transfer_info,
+    'categories', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', c.id, 'name', c.name,
+        'products', (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name, 'price', p.price, 'in_stock', p.in_stock)
+                                               order by p.sort_order, p.name), '[]'::jsonb)
+                     from public.products p where p.category_id = c.id and p.active)
+      ) order by c.sort_order, c.name)
+      from public.categories c
+      where exists (select 1 from public.products p where p.category_id = c.id and p.active)
+    ), '[]'::jsonb))
+  from public.settings s where s.id = 1;
+$$;
+
+-- El cliente envía su pedido. Los precios se toman del menú, no de lo que manda el celular.
+create or replace function public.submit_web_order(p jsonb)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare
+  v_set     public.settings;
+  v_name    text := left(trim(coalesce(p ->> 'customer_name', '')), 60);
+  v_phone   text := regexp_replace(coalesce(p ->> 'customer_phone', ''), '[^0-9+]', '', 'g');
+  v_mode    text := p ->> 'mode';
+  v_address text := left(nullif(trim(coalesce(p ->> 'address', '')), ''), 200);
+  v_notes   text := left(nullif(trim(coalesce(p ->> 'notes', '')), ''), 300);
+  v_payment text := p ->> 'payment';
+  v_item    jsonb;
+  v_prod    record;
+  v_qty     int;
+  v_items   jsonb := '[]'::jsonb;
+  v_sub     numeric := 0;
+  v_fee     numeric := 0;
+  v_id      uuid;
+begin
+  select * into v_set from public.settings where id = 1;
+  if not v_set.online_orders_enabled then raise exception 'En este momento no estamos tomando pedidos por acá. Escribinos por WhatsApp.'; end if;
+  if length(v_name) < 2 then raise exception 'Escribí tu nombre.'; end if;
+  if length(regexp_replace(v_phone, '\D', '', 'g')) not between 6 and 15 then raise exception 'Escribí un teléfono válido.'; end if;
+  if v_mode not in ('retiro', 'delivery') then raise exception 'Elegí retiro o delivery.'; end if;
+  if v_mode = 'delivery' and not v_set.delivery_enabled then raise exception 'Hoy no hacemos delivery, solo retiro.'; end if;
+  if v_mode = 'delivery' and v_address is null then raise exception 'Escribí la dirección de entrega.'; end if;
+  if v_payment not in ('transferencia', 'al_retirar') then raise exception 'Elegí cómo vas a pagar.'; end if;
+  if jsonb_typeof(p -> 'items') <> 'array' or jsonb_array_length(p -> 'items') = 0 then raise exception 'Tu pedido está vacío.'; end if;
+  if jsonb_array_length(p -> 'items') > 40 then raise exception 'El pedido tiene demasiados productos.'; end if;
+
+  -- Freno a pedidos repetidos o falsos
+  if (select count(*) from public.web_orders where customer_phone = v_phone and status = 'nuevo' and created_at > now() - interval '3 hours') >= 3 then
+    raise exception 'Ya tenés pedidos esperando confirmación. Escribinos por WhatsApp.';
+  end if;
+  if (select count(*) from public.web_orders where status = 'nuevo') >= 60 then
+    raise exception 'Estamos con muchos pedidos. Probá en unos minutos o escribinos por WhatsApp.';
+  end if;
+
+  for v_item in select * from jsonb_array_elements(p -> 'items') loop
+    select pr.id, pr.name, pr.price, pr.in_stock, pr.active into v_prod from public.products pr where pr.id = (v_item ->> 'product_id')::uuid;
+    if not found or not v_prod.active then raise exception 'Un producto ya no está en el menú. Actualizá la página.'; end if;
+    if not v_prod.in_stock then raise exception 'Se terminó: %. Sacalo del pedido.', v_prod.name; end if;
+    v_qty := (v_item ->> 'quantity')::int;
+    if v_qty is null or v_qty <= 0 or v_qty > 50 then raise exception 'Cantidad inválida para %.', v_prod.name; end if;
+    v_items := v_items || jsonb_build_array(jsonb_build_object(
+      'product_id', v_prod.id, 'name', v_prod.name, 'quantity', v_qty, 'unit_price', v_prod.price,
+      'notes', left(nullif(trim(coalesce(v_item ->> 'notes', '')), ''), 120)));
+    v_sub := v_sub + v_qty * v_prod.price;
+  end loop;
+
+  if v_mode = 'delivery' then v_fee := v_set.delivery_fee; end if;
+
+  insert into public.web_orders (customer_name, customer_phone, mode, address, notes, payment, items, subtotal, delivery_fee, total)
+  values (v_name, v_phone, v_mode, case when v_mode = 'delivery' then v_address end, v_notes, v_payment, v_items, v_sub, v_fee, v_sub + v_fee)
+  returning id into v_id;
+  return jsonb_build_object('id', v_id, 'total', v_sub + v_fee);
+end;
+$$;
+
+-- El cliente consulta cómo va su pedido (necesita el código único del pedido)
+create or replace function public.web_order_status(p_id uuid)
+returns jsonb language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+    'status', w.status, 'reject_reason', w.reject_reason, 'eta_minutes', w.eta_minutes,
+    'handled_at', w.handled_at, 'created_at', w.created_at, 'total', w.total, 'mode', w.mode,
+    'number', o.number,
+    'order_status', o.status,
+    'kitchen', (select case
+                  when bool_or(t.status in ('pendiente')) then 'pendiente'
+                  when bool_or(t.status = 'preparando') then 'preparando'
+                  when bool_and(t.status in ('listo', 'entregado')) then 'listo'
+                  else null end
+                from public.kitchen_tickets t where t.order_id = o.id and t.to_kitchen),
+    'bar_name', (select bar_name from public.settings where id = 1),
+    'whatsapp_number', (select whatsapp_number from public.settings where id = 1),
+    'transfer_info', (select transfer_info from public.settings where id = 1)
+  )
+  from public.web_orders w left join public.orders o on o.id = w.order_id
+  where w.id = p_id;
+$$;
+
+-- La caja acepta el pedido: se crea el pedido real y va a cocina
+create or replace function public.accept_web_order(p_id uuid, p_eta int default null)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare w public.web_orders; r jsonb;
+begin
+  if not public.is_staff() then raise exception 'No tenés permiso.' using errcode = '42501'; end if;
+  select * into w from public.web_orders where id = p_id for update;
+  if not found then raise exception 'No se encontró el pedido.'; end if;
+  if w.status <> 'nuevo' then raise exception 'Ese pedido ya fue %.', w.status; end if;
+  r := public.submit_ticket(jsonb_build_object(
+    'client_id', w.id,
+    'type', case when w.mode = 'delivery' then 'delivery' else 'llevar' end,
+    'customer_name', w.customer_name,
+    'customer_phone', w.customer_phone,
+    'delivery_address', w.address,
+    'delivery_fee', w.delivery_fee,
+    'source', 'web',
+    'payment_note', case when w.payment = 'transferencia' then 'Paga por transferencia' else 'Paga al retirar / recibir' end
+                    || coalesce(' · ' || w.notes, ''),
+    'items', w.items));
+  update public.web_orders
+     set status = 'aceptado', order_id = (r ->> 'order_id')::uuid, eta_minutes = p_eta,
+         handled_by = auth.uid(), handled_at = now()
+   where id = p_id;
+  return r;
+end;
+$$;
+
+create or replace function public.reject_web_order(p_id uuid, p_reason text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_staff() then raise exception 'No tenés permiso.' using errcode = '42501'; end if;
+  update public.web_orders
+     set status = 'rechazado', reject_reason = nullif(trim(p_reason), ''), handled_by = auth.uid(), handled_at = now()
+   where id = p_id and status = 'nuevo';
+  if not found then raise exception 'Ese pedido ya fue atendido.'; end if;
+end;
+$$;
+
+-- ---------------------------------------------------------------------
 -- 6. GASTOS (solo dueño)
 -- ---------------------------------------------------------------------
 create table if not exists public.expenses (
@@ -374,6 +561,11 @@ declare
   v_type        text := p ->> 'type';
   v_table       int  := nullif(p ->> 'table_number', '')::int;
   v_customer    text := nullif(trim(coalesce(p ->> 'customer_name', '')), '');
+  v_phone       text := nullif(trim(coalesce(p ->> 'customer_phone', '')), '');
+  v_address     text := nullif(trim(coalesce(p ->> 'delivery_address', '')), '');
+  v_fee         numeric := coalesce(nullif(p ->> 'delivery_fee', '')::numeric, 0);
+  v_source      text := coalesce(nullif(p ->> 'source', ''), 'local');
+  v_pay_note    text := nullif(trim(coalesce(p ->> 'payment_note', '')), '');
   v_order       public.orders;
   v_ticket      public.kitchen_tickets;
   v_day         date := public.current_business_day();
@@ -411,7 +603,10 @@ begin
   elsif v_order_cid is not null and exists (select 1 from public.orders where client_id = v_order_cid) then
     select * into v_order from public.orders where client_id = v_order_cid for update;
   else
-    if v_type not in ('mesa', 'barra', 'llevar') then raise exception 'Tipo de pedido inválido.'; end if;
+    if v_type not in ('mesa', 'barra', 'llevar', 'delivery') then raise exception 'Tipo de pedido inválido.'; end if;
+    if v_type = 'delivery' and v_customer is null then raise exception 'Indicá el nombre del cliente.'; end if;
+    if v_type = 'delivery' and v_address is null then raise exception 'Indicá la dirección de entrega.'; end if;
+    if v_source not in ('local', 'web') then v_source := 'local'; end if;
     if v_type = 'mesa' and (v_table is null or v_table <= 0) then raise exception 'Indicá el número de mesa.'; end if;
     if v_type = 'llevar' and v_customer is null then raise exception 'Indicá el nombre del cliente.'; end if;
 
@@ -425,10 +620,14 @@ begin
       on conflict (day) do update set last_number = public.daily_counters.last_number + 1
       returning last_number into v_number;
 
-      insert into public.orders (client_id, business_day, number, type, table_number, customer_name, created_by)
+      insert into public.orders (client_id, business_day, number, type, table_number, customer_name, created_by,
+                                 customer_phone, delivery_address, delivery_fee, source, payment_note)
       values (v_order_cid, v_day, v_number, v_type,
               case when v_type = 'mesa' then v_table end,
-              v_customer, auth.uid())
+              v_customer, auth.uid(), v_phone,
+              case when v_type = 'delivery' then v_address end,
+              case when v_type = 'delivery' then greatest(v_fee, 0) else 0 end,
+              v_source, v_pay_note)
       on conflict (table_number) where status = 'abierto' and type = 'mesa' do nothing
       returning * into v_order;
 
@@ -625,6 +824,10 @@ alter table public.kitchen_tickets  enable row level security;
 alter table public.order_items      enable row level security;
 alter table public.order_item_costs enable row level security;
 alter table public.expenses         enable row level security;
+alter table public.web_orders       enable row level security;
+
+drop policy if exists web_orders_select on public.web_orders;
+create policy web_orders_select on public.web_orders for select to authenticated using (public.is_staff());
 
 -- Perfiles: cada uno ve el suyo; el dueño ve y edita todos.
 drop policy if exists profiles_select on public.profiles;
@@ -700,6 +903,8 @@ grant select, insert, update, delete on all tables in schema public to authentic
 grant select on public.sales_lines to authenticated;
 
 revoke execute on all functions in schema public from public, anon;
+grant execute on function public.public_menu(), public.submit_web_order(jsonb), public.web_order_status(uuid) to anon, authenticated;
+grant execute on function public.accept_web_order(uuid, int), public.reject_web_order(uuid, text) to authenticated;
 grant execute on function public.is_owner(), public.is_staff(), public.current_business_day(),
   public.submit_ticket(jsonb), public.close_order(uuid, text, numeric), public.void_item(uuid, text),
   public.void_order(uuid, text), public.set_product_stock(uuid, boolean) to authenticated;
@@ -713,7 +918,7 @@ begin
   if not exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
     create publication supabase_realtime;
   end if;
-  foreach t in array array['orders', 'kitchen_tickets', 'order_items', 'products', 'categories', 'settings'] loop
+  foreach t in array array['orders', 'kitchen_tickets', 'order_items', 'products', 'categories', 'settings', 'web_orders'] loop
     if not exists (
       select 1 from pg_publication_tables
       where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t

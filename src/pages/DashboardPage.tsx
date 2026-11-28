@@ -19,7 +19,7 @@ interface PeriodData { orders: ClosedOrder[]; lines: SalesLine[]; expenses: Expe
 async function fetchPeriod(from: string, to: string): Promise<PeriodData> {
   const [orders, lines, expenses] = await Promise.all([
     fetchAll<ClosedOrder>((f, t) =>
-      supabase.from('orders').select('id,business_day,total,payment_method,opened_at').eq('status', 'cerrado').gte('business_day', from).lte('business_day', to).order('id').range(f, t)),
+      supabase.from('orders').select('id,business_day,total,payment_method,opened_at,delivery_fee,source').eq('status', 'cerrado').gte('business_day', from).lte('business_day', to).order('id').range(f, t)),
     fetchAll<SalesLine>((f, t) => supabase.from('sales_lines').select('*').gte('business_day', from).lte('business_day', to).order('item_id').range(f, t)),
     fetchAll<Expense>((f, t) => supabase.from('expenses').select('*').gte('date', from).lte('date', to).order('date').range(f, t)),
   ])
@@ -103,10 +103,10 @@ export default function DashboardPage() {
       ) : s && p ? (
         <div className={`flex flex-col gap-5 transition-opacity ${loading ? 'opacity-60' : ''}`}>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Kpi label="Ventas" value={money(s.sales)} d={delta(s.sales, p.sales)} prev={money(p.sales)} hero />
+            <Kpi label="Ventas" value={money(s.sales)} d={delta(s.sales, p.sales)} prev={money(p.sales)} sub={s.deliveryFees ? `Incluye envíos ${money(s.deliveryFees)}` : undefined} hero />
             <Kpi label="Ganancia bruta" value={money(s.gross)} d={delta(s.gross, p.gross)} prev={money(p.gross)} sub={`Margen ${pct(s.grossPct, 0)}`} hero />
             <Kpi label="Ganancia neta" value={money(s.net)} d={delta(s.net, p.net)} prev={money(p.net)} sub={`Gastos ${money(s.expenses)}`} hero tone={s.net < 0 ? 'danger' : undefined} />
-            <Kpi label="Pedidos cobrados" value={num(s.orders)} d={delta(s.orders, p.orders)} prev={num(p.orders)} sub={`${num(s.units)} productos`} hero />
+            <Kpi label="Pedidos cobrados" value={num(s.orders)} d={delta(s.orders, p.orders)} prev={num(p.orders)} sub={`${num(s.units)} productos${s.webOrders ? ` · ${s.webOrders} por link` : ''}`} hero />
             <Kpi label="Ticket promedio" value={money(Math.round(s.avgTicket))} d={delta(s.avgTicket, p.avgTicket)} prev={money(Math.round(p.avgTicket))} />
             <Kpi label="Promedio por día" value={money(Math.round(s.avgPerDay))} d={delta(s.avgPerDay, p.avgPerDay)} prev={money(Math.round(p.avgPerDay))} sub={`${s.daysWithSales} día${s.daysWithSales === 1 ? '' : 's'} con ventas`} />
             <Kpi label="Costo de lo vendido" value={money(s.cost)} sub={s.sales ? `${pct((s.cost / s.sales) * 100, 0)} de las ventas` : undefined} />

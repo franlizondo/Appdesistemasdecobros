@@ -5,6 +5,7 @@ import { useToast } from '../context/ToastContext'
 import { useRealtime } from '../hooks/useRealtime'
 import { Badge, Button, Empty, Loading, PageHeader } from '../components/ui'
 import { Icon } from '../components/Icon'
+import { WebOrdersPanel } from '../components/WebOrders'
 import { supabase, errorMessage, fetchAll } from '../lib/supabase'
 import { elapsed, money, time } from '../lib/format'
 import { labelOf, normalizeOrder, TICKET_STATUS } from '../lib/orders'
@@ -94,6 +95,8 @@ export default function OpenOrdersPage() {
         }
       />
 
+      <WebOrdersPanel />
+
       {outbox.length > 0 && (
         <section className="mb-5 rounded-2xl border border-warn/50 bg-warn-soft p-4">
           <p className="flex items-center gap-2 font-bold text-warn">
@@ -121,9 +124,9 @@ export default function OpenOrdersPage() {
       )}
 
       <div className="scroll-x mb-4">
-        {(['todos', 'mesa', 'barra', 'llevar'] as Filter[]).map((f) => (
+        {(['todos', 'mesa', 'barra', 'llevar', 'delivery'] as Filter[]).map((f) => (
           <button key={f} className={`chip ${filter === f ? 'chip-on' : ''}`} onClick={() => setFilter(f)}>
-            {{ todos: 'Todos', mesa: 'Mesas', barra: 'Barra', llevar: 'Para llevar' }[f]}
+            {{ todos: 'Todos', mesa: 'Mesas', barra: 'Barra', llevar: 'Para llevar', delivery: 'Delivery' }[f]}
             <span className="opacity-70">{f === 'todos' ? orders.length : orders.filter((o) => o.type === f).length}</span>
           </button>
         ))}
@@ -156,6 +159,8 @@ export default function OpenOrdersPage() {
                     {ready.length > 0 && <Badge tone="success">● {TICKET_STATUS.listo.label}</Badge>}
                     {preparing && <Badge tone="info">{TICKET_STATUS.preparando.label}</Badge>}
                     {waiting && <Badge tone="warn">En espera en cocina</Badge>}
+                    {o.source === 'web' && <Badge tone="accent">Por link</Badge>}
+                    {o.payment_note?.startsWith('Paga por transferencia') && <Badge tone="accent">Transferencia</Badge>}
                   </div>
                 </Link>
                 <div className="mt-4 grid grid-cols-2 gap-2">

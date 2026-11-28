@@ -14,11 +14,15 @@ export interface ComandaData {
   createdAt: string | Date
   items: { name: string; quantity: number; notes: string | null; toKitchen: boolean }[]
   reprint?: boolean
+  phone?: string | null
+  address?: string | null
+  paymentNote?: string | null
 }
 
 export function orderLabel(type: OrderType, table: number | null, customer: string | null): string {
   if (type === 'mesa') return `Mesa ${table ?? '?'}`
   if (type === 'llevar') return customer ? `Para llevar · ${customer}` : 'Para llevar'
+  if (type === 'delivery') return customer ? `Delivery · ${customer}` : 'Delivery'
   return customer ? `Barra · ${customer}` : 'Barra'
 }
 
@@ -30,10 +34,17 @@ export function buildComanda(d: ComandaData, device: DeviceSettings): Uint8Array
   p.size(2, 2).bold(true).line(`PEDIDO #${d.number}`)
   if (d.seq > 1) p.size(1, 2).line(`*** AGREGADO ${d.seq - 1} ***`)
   const label =
-    d.type === 'mesa' ? `MESA ${d.tableNumber ?? '?'}` : d.type === 'llevar' ? 'PARA LLEVAR' : 'BARRA'
+    d.type === 'mesa' ? `MESA ${d.tableNumber ?? '?'}` : d.type === 'llevar' ? 'PARA LLEVAR' : d.type === 'delivery' ? 'DELIVERY' : 'BARRA'
   p.size(2, 2).line(label)
   if (d.customerName) p.size(1, 2).wrapped(d.customerName.toUpperCase())
   p.size(1, 1).bold(false).line(dateTime(d.createdAt))
+  if (d.address || d.phone || d.paymentNote) {
+    p.align('left').rule('-')
+    if (d.address) p.bold(true).wrapped(`Dir: ${d.address}`, '     ').bold(false)
+    if (d.phone) p.line(`Tel: ${d.phone}`)
+    if (d.paymentNote) p.wrapped(d.paymentNote)
+    p.align('center')
+  }
   p.rule('=').align('left')
 
   const kitchen = d.items.filter((i) => i.toKitchen)

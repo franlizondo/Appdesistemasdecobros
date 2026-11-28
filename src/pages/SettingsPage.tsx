@@ -91,6 +91,7 @@ export default function SettingsPage() {
       )}
 
       {isOwner && <BarSettings />}
+      {isOwner && <OnlineOrdersSettings />}
       {isOwner && <UsersSection />}
 
       <Section title="Mi cuenta" icon="users">
@@ -220,6 +221,90 @@ function UsersSection() {
           <li>Tocá <b>Add user</b> → <b>Create new user</b>, escribí su email y una contraseña, y dejá marcado <b>Auto Confirm User</b>.</li>
           <li>Volvé acá: el usuario aparece como <b>Empleado</b>. Si querés, cambiale el nombre.</li>
         </ol>
+      </div>
+    </Section>
+  )
+}
+
+function OnlineOrdersSettings() {
+  const { settings, reloadSettings } = useApp()
+  const toast = useToast()
+  const [form, setForm] = useState({
+    online_orders_enabled: settings.online_orders_enabled,
+    delivery_enabled: settings.delivery_enabled,
+    delivery_fee: String(settings.delivery_fee || ''),
+    whatsapp_number: settings.whatsapp_number,
+    transfer_info: settings.transfer_info,
+  })
+  const [busy, setBusy] = useState(false)
+  useEffect(() => setForm({
+    online_orders_enabled: settings.online_orders_enabled, delivery_enabled: settings.delivery_enabled,
+    delivery_fee: String(settings.delivery_fee || ''), whatsapp_number: settings.whatsapp_number, transfer_info: settings.transfer_info,
+  }), [settings])
+  const link = `${window.location.origin}/pedir`
+  const message = `¡Hola! 👋 Gracias por escribir a ${settings.bar_name}. Hacé tu pedido acá y te confirmamos al toque: ${link}`
+
+  const save = async (patch: Partial<typeof form> = {}) => {
+    const next = { ...form, ...patch }
+    setBusy(true)
+    const { error } = await supabase.from('settings').update({
+      online_orders_enabled: next.online_orders_enabled,
+      delivery_enabled: next.delivery_enabled,
+      delivery_fee: Math.max(0, Number(String(next.delivery_fee).replace(/\D/g, '')) || 0),
+      whatsapp_number: next.whatsapp_number.trim(),
+      transfer_info: next.transfer_info.trim(),
+      updated_at: new Date().toISOString(),
+    }).eq('id', 1)
+    setBusy(false)
+    if (error) return toast({ type: 'error', title: 'No se pudo guardar', message: errorMessage(error) })
+    toast({ type: 'success', title: 'Guardado' })
+    void reloadSettings()
+  }
+
+  const copy = async (text: string, what: string) => {
+    try {
+      if (navigator.share && what === 'link') await navigator.share({ title: settings.bar_name, text: message })
+      else { await navigator.clipboard.writeText(text); toast({ type: 'success', title: `${what === 'link' ? 'Link' : 'Mensaje'} copiado` }) }
+    } catch { /* el usuario canceló */ }
+  }
+
+  return (
+    <Section title="Pedidos por link (WhatsApp)" icon="bag" badge={<Badge tone={form.online_orders_enabled ? 'success' : 'neutral'}>{form.online_orders_enabled ? 'Activado' : 'Pausado'}</Badge>}>
+      <p className="text-ink-2">Tus clientes abren este link, eligen del menú y el pedido te llega a la caja con sonido para que lo aceptes.</p>
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-surface-2 p-3">
+        <code className="min-w-0 flex-1 truncate text-lg font-semibold text-accent">{link}</code>
+        <Button variant="secondary" onClick={() => copy(link, 'link')}>Compartir</Button>
+        <a href="/pedir" target="_blank" rel="noreferrer"><Button variant="ghost">Ver</Button></a>
+      </div>
+      <Toggle
+        label="Recibir pedidos por link"
+        description="Pausalo cuando cerrás o si estás desbordado: el cliente ve un aviso para escribirte por WhatsApp."
+        checked={form.online_orders_enabled}
+        onChange={(v) => { setForm({ ...form, online_orders_enabled: v }); void save({ online_orders_enabled: v }) }}
+      />
+      <Toggle
+        label="Hacer delivery"
+        description="Si lo apagás, el cliente solo puede elegir retiro."
+        checked={form.delivery_enabled}
+        onChange={(v) => { setForm({ ...form, delivery_enabled: v }); void save({ delivery_enabled: v }) }}
+      />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Costo de envío" hint="Se suma al total de los delivery. Dejalo en 0 si es gratis.">
+          <input className="input" inputMode="numeric" value={form.delivery_fee} onChange={(e) => setForm({ ...form, delivery_fee: e.target.value })} placeholder="$ 0" />
+        </Field>
+        <Field label="WhatsApp del local" hint="Con característica. Ej.: 11 2233-4455">
+          <input className="input" inputMode="tel" value={form.whatsapp_number} onChange={(e) => setForm({ ...form, whatsapp_number: e.target.value })} />
+        </Field>
+      </div>
+      <Field label="Datos para transferir" hint="Lo ve el cliente que elige pagar por transferencia.">
+        <input className="input" value={form.transfer_info} onChange={(e) => setForm({ ...form, transfer_info: e.target.value })} placeholder="Ej.: Alias mi.bar.mp (a nombre de Juan Pérez)" />
+      </Field>
+      <Button size="lg" loading={busy} onClick={() => void save()}>Guardar</Button>
+      <div className="rounded-2xl border border-line p-4">
+        <p className="font-semibold">Respuesta automática para WhatsApp Business</p>
+        <p className="mt-1 text-sm text-ink-2">En WhatsApp Business → Herramientas para la empresa → <b>Mensaje de bienvenida</b> (y también <b>Mensaje de ausencia</b>), pegá este texto:</p>
+        <pre className="mt-2 whitespace-pre-wrap rounded-xl bg-surface-2 p-3 font-sans text-sm">{message}</pre>
+        <Button className="mt-2" variant="secondary" onClick={() => copy(message, 'mensaje')}>Copiar mensaje</Button>
       </div>
     </Section>
   )

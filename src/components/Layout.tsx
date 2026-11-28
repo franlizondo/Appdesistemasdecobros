@@ -5,6 +5,7 @@ import { useApp } from '../context/AppContext'
 import { Icon, type IconName } from './Icon'
 import { ConnectionBadge, OfflineBanner } from './ConnectionBadge'
 import { ReadyNotifier } from './ReadyNotifier'
+import { WebOrdersNotifier } from './WebOrders'
 
 interface NavItem { to: string; label: string; icon: IconName; owner?: boolean }
 
@@ -32,6 +33,7 @@ export function Layout({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-dvh">
       <ReadyNotifier />
+      <WebOrdersNotifier />
       {/* Barra lateral (tablet) */}
       <aside className="sticky top-0 hidden h-dvh w-24 shrink-0 flex-col border-r border-line bg-surface md:flex xl:w-60">
         <div className="flex items-center gap-3 px-4 py-5">

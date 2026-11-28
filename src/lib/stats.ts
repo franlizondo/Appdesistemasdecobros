@@ -10,6 +10,8 @@ export interface ClosedOrder {
   total: number
   payment_method: PaymentMethod | null
   opened_at: string
+  delivery_fee?: number
+  source?: string
 }
 
 export interface ProductStat {
@@ -34,6 +36,8 @@ export interface Stats {
   daysWithSales: number
   avgPerDay: number
   units: number
+  deliveryFees: number
+  webOrders: number
   byMethod: { method: PaymentMethod; total: number; count: number }[]
   byKind: { kind: CategoryKind; sales: number; profit: number }[]
   byCategory: { name: string; sales: number; profit: number; quantity: number }[]
@@ -160,6 +164,8 @@ export function computeStats(input: {
     daysWithSales,
     avgPerDay: daysWithSales ? sales / daysWithSales : 0,
     units,
+    deliveryFees: orders.reduce((s, o) => s + Number(o.delivery_fee ?? 0), 0),
+    webOrders: orders.filter((o) => o.source === 'web').length,
     byMethod,
     byKind,
     byCategory,

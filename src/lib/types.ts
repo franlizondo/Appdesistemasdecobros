@@ -1,5 +1,5 @@
 export type Role = 'dueno' | 'empleado'
-export type OrderType = 'mesa' | 'barra' | 'llevar'
+export type OrderType = 'mesa' | 'barra' | 'llevar' | 'delivery'
 export type OrderStatus = 'abierto' | 'cerrado' | 'anulado'
 export type TicketStatus = 'pendiente' | 'preparando' | 'listo' | 'entregado'
 export type PaymentMethod = 'efectivo' | 'transferencia' | 'tarjeta' | 'mercadopago'
@@ -25,6 +25,11 @@ export interface Settings {
   low_margin_pct: number
   kitchen_warn_min: number
   kitchen_late_min: number
+  online_orders_enabled: boolean
+  delivery_enabled: boolean
+  delivery_fee: number
+  whatsapp_number: string
+  transfer_info: string
 }
 
 export interface Category {
@@ -84,6 +89,38 @@ export interface Order {
   closed_at: string | null
   void_reason: string | null
   voided_at: string | null
+  customer_phone?: string | null
+  delivery_address?: string | null
+  delivery_fee?: number
+  source?: 'local' | 'web'
+  payment_note?: string | null
+}
+
+export interface WebOrderItem {
+  product_id: string
+  name: string
+  quantity: number
+  unit_price: number
+  notes: string | null
+}
+
+export interface WebOrder {
+  id: string
+  created_at: string
+  customer_name: string
+  customer_phone: string
+  mode: 'retiro' | 'delivery'
+  address: string | null
+  notes: string | null
+  payment: 'transferencia' | 'al_retirar'
+  items: WebOrderItem[]
+  subtotal: number
+  delivery_fee: number
+  total: number
+  status: 'nuevo' | 'aceptado' | 'rechazado'
+  reject_reason: string | null
+  eta_minutes: number | null
+  order_id: string | null
 }
 
 export interface Ticket {

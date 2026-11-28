@@ -23,6 +23,9 @@ export interface SubmitPayload {
   type: OrderType
   table_number?: number | null
   customer_name?: string | null
+  customer_phone?: string | null
+  delivery_address?: string | null
+  delivery_fee?: number
   items: SubmitItem[]
 }
 
@@ -93,6 +96,9 @@ async function callSubmit(payload: SubmitPayload): Promise<SubmitResult> {
     type: payload.type,
     table_number: payload.table_number ?? null,
     customer_name: payload.customer_name ?? null,
+    customer_phone: payload.customer_phone ?? null,
+    delivery_address: payload.delivery_address ?? null,
+    delivery_fee: payload.delivery_fee ?? 0,
     items: payload.items.map((i) => ({ product_id: i.product_id, quantity: i.quantity, notes: i.notes ?? null })),
   }
   const { data, error } = await supabase.rpc('submit_ticket', { p: body }).abortSignal(AbortSignal.timeout(15000))

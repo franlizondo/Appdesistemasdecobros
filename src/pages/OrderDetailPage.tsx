@@ -7,6 +7,9 @@ import { usePrinter } from '../hooks/usePrinter'
 import { Badge, Button, IconButton, Loading, ReasonDialog } from '../components/ui'
 import { Icon } from '../components/Icon'
 import { CheckoutModal } from '../components/CheckoutModal'
+import { readyMessage } from '../components/WebOrders'
+import { openWhatsApp } from '../lib/whatsapp'
+import { useApp } from '../context/AppContext'
 import { supabase, errorMessage } from '../lib/supabase'
 import { dateTime, money, time } from '../lib/format'
 import { labelOf, normalizeItem, normalizeOrder, TICKET_STATUS } from '../lib/orders'
@@ -21,6 +24,7 @@ export default function OrderDetailPage() {
   const toast = useToast()
   const { isOwner } = useAuth()
   const printer = usePrinter()
+  const { settings } = useApp()
   const [order, setOrder] = useState<Order | null>(null)
   const [tickets, setTickets] = useState<Ticket[]>([])
   const [items, setItems] = useState<OrderItem[]>([])
@@ -89,6 +93,25 @@ export default function OrderDetailPage() {
           <p className="text-4xl font-extrabold tracking-tight">{money(order.total)}</p>
         </div>
       </div>
+
+      {(order.customer_phone || order.delivery_address || order.payment_note) && (
+        <div className="card mb-5 flex flex-wrap items-center justify-between gap-3 p-4">
+          <div className="min-w-0">
+            {order.delivery_address && <p className="text-lg font-semibold">📍 {order.delivery_address}</p>}
+            {order.customer_phone && <p className="text-ink-2">📞 {order.customer_phone}</p>}
+            {order.payment_note && <p className="text-sm text-accent">{order.payment_note}</p>}
+            {(order.delivery_fee ?? 0) > 0 && <p className="text-sm text-ink-3">Incluye envío {money(order.delivery_fee)}</p>}
+          </div>
+          {order.customer_phone && (
+            <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" icon="note" onClick={() => openWhatsApp(order.customer_phone!, `Hola ${order.customer_name ?? ''}! Te escribimos de ${settings.bar_name} por tu pedido #${order.number}.`)}>Escribir</Button>
+              <Button variant="success" icon="bell" onClick={() => openWhatsApp(order.customer_phone!, readyMessage(order.customer_name ?? '', order.number, order.type === 'delivery', settings.bar_name))}>
+                {order.type === 'delivery' ? 'Avisar que salió' : 'Avisar que está listo'}
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
 
       {order.status === 'cerrado' && (
         <div className="mb-5 rounded-2xl bg-success-soft px-5 py-4 text-success">

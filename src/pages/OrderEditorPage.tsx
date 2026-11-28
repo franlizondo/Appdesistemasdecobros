@@ -12,6 +12,7 @@ import { supabase, errorMessage, uuid } from '../lib/supabase'
 import { readJSON, writeJSON } from '../lib/storage'
 import { labelOf, normalizeOrder } from '../lib/orders'
 import type { Order, OrderType, Product } from '../lib/types'
+import { parseOrderText, type ParsedLine } from '../lib/parseOrder'
 
 const NOTE_SUGGESTIONS = ['Sin cebolla', 'Sin sal', 'Bien cocida', 'Jugosa', 'A punto', 'Sin hielo', 'Sin tomate', 'Sin lechuga', 'Para compartir', 'Apurado']
 
@@ -32,6 +33,7 @@ export default function OrderEditorPage() {
   const [tablePicker, setTablePicker] = useState(false)
   const [noteLine, setNoteLine] = useState<CartLine | null>(null)
   const [stockOpen, setStockOpen] = useState(false)
+  const [pasteOpen, setPasteOpen] = useState(false)
   const [sending, setSending] = useState(false)
   const [openOrders, setOpenOrders] = useState<OpenLite[]>(() => readJSON('bar.openOrders', []))
   const [target, setTarget] = useState<OpenLite | null>(null)
@@ -131,14 +133,17 @@ export default function OrderEditorPage() {
     setNoteLine(copy)
   }
 
-  const total = cartTotal(draft.lines)
+  const deliveryFee = !addToId && draft.type === 'delivery' && draft.lines.length ? settings.delivery_fee : 0
+  const total = cartTotal(draft.lines) + deliveryFee
   const units = cartUnits(draft.lines)
 
   const validation = (): string | null => {
     if (!draft.lines.length) return 'Agregá al menos un producto.'
     if (addToId) return null
     if (draft.type === 'mesa' && !draft.table_number) return 'Elegí el número de mesa.'
-    if (draft.type === 'llevar' && !draft.customer_name.trim()) return 'Escribí el nombre del cliente.'
+    if ((draft.type === 'llevar' || draft.type === 'delivery') && !draft.customer_name.trim()) return 'Escribí el nombre del cliente.'
+    if (draft.type === 'delivery' && !(draft.customer_phone ?? '').trim()) return 'Escribí el teléfono del cliente.'
+    if (draft.type === 'delivery' && !(draft.delivery_address ?? '').trim()) return 'Escribí la dirección de entrega.'
     return null
   }
 
@@ -164,6 +169,9 @@ export default function OrderEditorPage() {
       type,
       table_number: addToId ? target?.table_number ?? null : draft.type === 'mesa' ? draft.table_number : null,
       customer_name: addToId ? target?.customer_name ?? null : draft.type === 'mesa' ? null : draft.customer_name.trim() || null,
+      customer_phone: addToId ? null : draft.type === 'llevar' || draft.type === 'delivery' ? (draft.customer_phone ?? '').trim() || null : null,
+      delivery_address: !addToId && draft.type === 'delivery' ? (draft.delivery_address ?? '').trim() : null,
+      delivery_fee: !addToId && draft.type === 'delivery' ? settings.delivery_fee : 0,
       items: draft.lines.map((l) => ({ product_id: l.product_id, quantity: l.quantity, notes: l.notes.trim() || undefined, name: l.name, price: l.price, to_kitchen: l.to_kitchen })),
     }
     const label = addToId && target ? labelOf(target) : labelOf({ type, table_number: payload.table_number, customer_name: payload.customer_name })
@@ -196,6 +204,7 @@ export default function OrderEditorPage() {
     if (printer.enabled && printer.autoPrint) {
       void printer.printComanda({
         number: r.number, seq: r.seq, type, tableNumber: payload.table_number, customerName: payload.customer_name,
+        phone: payload.customer_phone, address: payload.delivery_address,
         createdAt: new Date(), items: payload.items.map((i) => ({ name: i.name, quantity: i.quantity, notes: i.notes ?? null, toKitchen: i.to_kitchen })),
       })
     }
@@ -218,15 +227,15 @@ export default function OrderEditorPage() {
       </div>
     </div>
   ) : (
-    <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+    <div className="flex flex-col gap-3">
       <Segmented<OrderType>
-        className="lg:w-[460px] lg:shrink-0"
         value={draft.type}
         onChange={(t) => update((d) => ({ ...d, type: t }))}
         options={[
           { value: 'mesa', label: <><Icon name="table" className="hidden h-5 w-5 sm:block" /> Mesa</> },
           { value: 'barra', label: <><Icon name="beer" className="hidden h-5 w-5 sm:block" /> Barra</> },
-          { value: 'llevar', label: <><Icon name="bag" className="hidden h-5 w-5 sm:block" /> Para llevar</> },
+          { value: 'llevar', label: <><Icon name="bag" className="hidden h-5 w-5 sm:block" /> Llevar</> },
+          { value: 'delivery', label: <><Icon name="right" className="hidden h-5 w-5 sm:block" /> Delivery</> },
         ]}
       />
       {draft.type === 'mesa' ? (
@@ -237,13 +246,21 @@ export default function OrderEditorPage() {
           {draft.table_number ? `Mesa ${draft.table_number}` : 'Elegir mesa'}
           <Icon name="right" className="h-5 w-5" />
         </button>
-      ) : (
+      ) : draft.type === 'barra' ? (
         <input
           className="input h-12 flex-1"
-          placeholder={draft.type === 'llevar' ? 'Nombre del cliente (obligatorio)' : 'Nombre o referencia (opcional)'}
+          placeholder="Nombre o referencia (opcional)"
           value={draft.customer_name}
           onChange={(e) => update((d) => ({ ...d, customer_name: e.target.value }))}
         />
+      ) : (
+        <div className={`grid gap-2 ${draft.type === 'delivery' ? 'sm:grid-cols-[1fr_1fr_1.5fr]' : 'sm:grid-cols-2'}`}>
+          <input className="input h-12" placeholder="Nombre del cliente *" value={draft.customer_name} onChange={(e) => update((d) => ({ ...d, customer_name: e.target.value }))} />
+          <input className="input h-12" inputMode="tel" placeholder={draft.type === 'delivery' ? 'Teléfono *' : 'Teléfono (para avisarle)'} value={draft.customer_phone ?? ''} onChange={(e) => update((d) => ({ ...d, customer_phone: e.target.value }))} />
+          {draft.type === 'delivery' && (
+            <input className="input h-12" placeholder="Dirección de entrega *" value={draft.delivery_address ?? ''} onChange={(e) => update((d) => ({ ...d, delivery_address: e.target.value }))} />
+          )}
+        </div>
       )}
     </div>
   )
@@ -290,6 +307,9 @@ export default function OrderEditorPage() {
         )}
       </div>
       <div className="safe-bottom border-t border-line p-4">
+        {deliveryFee > 0 && (
+          <div className="mb-1 flex justify-between text-ink-2"><span>Envío</span><span>{money(deliveryFee)}</span></div>
+        )}
         <div className="mb-3 flex items-baseline justify-between">
           <span className="text-lg text-ink-2">Total</span>
           <span className="text-3xl font-extrabold tracking-tight">{money(total)}</span>
@@ -311,6 +331,9 @@ export default function OrderEditorPage() {
             <Icon name="search" className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-ink-3" />
             <input className="input h-12 pl-12" placeholder="Buscar producto" value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
+          <Button variant="secondary" icon="note" onClick={() => setPasteOpen(true)}>
+            <span className="hidden sm:inline">Pegar de WhatsApp</span>
+          </Button>
           <Button variant="secondary" icon="ban" onClick={() => setStockOpen(true)}>
             <span className="hidden sm:inline">Stock</span>
           </Button>
@@ -402,6 +425,25 @@ export default function OrderEditorPage() {
         onSplit={noteLine && noteLine.quantity > 1 && !noteLine.notes ? () => splitOne(noteLine.key) : undefined}
       />
       <StockDialog open={stockOpen} onClose={() => setStockOpen(false)} />
+      <PasteDialog
+        open={pasteOpen}
+        onClose={() => setPasteOpen(false)}
+        onAdd={(lines) => {
+          update((d) => ({
+            ...d,
+            lines: [
+              ...d.lines,
+              ...lines.flatMap((l) => {
+                const p = products.find((x) => x.id === l.product_id)
+                if (!p) return []
+                return [{ key: uuid(), product_id: p.id, name: p.name, price: p.price, to_kitchen: catById.get(p.category_id)?.to_kitchen ?? true, quantity: l.quantity, notes: l.notes }]
+              }),
+            ],
+          }))
+          setPasteOpen(false)
+          toast({ type: 'success', title: `Se agregaron ${lines.length} producto${lines.length === 1 ? '' : 's'}`, message: 'Revisá el pedido antes de enviarlo.' })
+        }}
+      />
     </div>
   )
 }
@@ -503,6 +545,76 @@ export function StockDialog({ open, onClose }: { open: boolean; onClose: () => v
           />
         ))}
       </div>
+    </Modal>
+  )
+}
+
+function PasteDialog({ open, onClose, onAdd }: { open: boolean; onClose: () => void; onAdd: (lines: ParsedLine[]) => void }) {
+  const { products } = useApp()
+  const [text, setText] = useState('')
+  const available = useMemo(() => products.filter((p) => p.active), [products])
+  const result = useMemo(() => parseOrderText(text, available), [text, available])
+  const [skip, setSkip] = useState<Set<number>>(new Set())
+  useEffect(() => {
+    if (open) {
+      setText('')
+      setSkip(new Set())
+      // Si el navegador lo permite, pegar directo lo que está copiado
+      navigator.clipboard?.readText?.().then((t) => t && setText(t)).catch(() => {})
+    }
+  }, [open])
+  const chosen = result.lines.filter((_, i) => !skip.has(i))
+  const outOfStock = (id: string) => products.find((p) => p.id === id)?.in_stock === false
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      wide
+      title="Pegar pedido de WhatsApp"
+      footer={<Button size="lg" icon="plus" disabled={!chosen.length} onClick={() => onAdd(chosen.filter((l) => !outOfStock(l.product_id)))}>Agregar {chosen.length || ''} al pedido</Button>}
+    >
+      <p className="mb-3 text-sm text-ink-2">
+        En WhatsApp mantené apretado el mensaje del cliente → <b>Copiar</b>. Después pegalo acá (mantené apretado el cuadro → <b>Pegar</b>).
+      </p>
+      <textarea className="input h-32 py-3" value={text} onChange={(e) => { setText(e.target.value); setSkip(new Set()) }} placeholder="Ej.: Hola! 2 hamburguesas completas sin cebolla y una coca" />
+      {text.trim() && (
+        <div className="mt-4">
+          {result.lines.length > 0 && (
+            <>
+              <p className="label">Encontré esto (tocá para quitar o volver a poner):</p>
+              <ul className="flex flex-col gap-2">
+                {result.lines.map((l, i) => {
+                  const off = skip.has(i)
+                  const noStock = outOfStock(l.product_id)
+                  return (
+                    <li key={i}>
+                      <button
+                        className={`flex w-full items-center gap-3 rounded-xl border px-4 py-3 text-left ${off || noStock ? 'border-line opacity-50' : 'border-success/50 bg-success-soft'}`}
+                        onClick={() => setSkip((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n })}
+                      >
+                        <span className="text-xl font-bold">{l.quantity}×</span>
+                        <span className="flex-1">
+                          <span className={`block font-semibold ${off ? 'line-through' : ''}`}>{l.name}</span>
+                          {l.notes && <span className="block text-sm text-warn">📝 {l.notes}</span>}
+                          <span className="block text-xs text-ink-3">“{l.source}”</span>
+                        </span>
+                        {noStock ? <Badge tone="danger">Sin stock</Badge> : <Icon name={off ? 'x' : 'check'} className="h-5 w-5" />}
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            </>
+          )}
+          {result.unknown.length > 0 && (
+            <div className="mt-4 rounded-xl bg-warn-soft p-3 text-warn">
+              <p className="font-semibold">No reconocí esto, agregalo a mano:</p>
+              <ul className="mt-1 list-disc pl-5">{result.unknown.map((u) => <li key={u}>{u}</li>)}</ul>
+            </div>
+          )}
+          {!result.lines.length && !result.unknown.length && <p className="text-ink-3">No encontré productos en el mensaje.</p>}
+        </div>
+      )}
     </Modal>
   )
 }

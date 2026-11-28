@@ -18,6 +18,7 @@ export function normalizeOrder(o: Order): Order {
   return {
     ...o,
     total: Number(o.total),
+    delivery_fee: Number(o.delivery_fee ?? 0),
     cash_received: o.cash_received == null ? null : Number(o.cash_received),
     change_given: o.change_given == null ? null : Number(o.change_given),
   }

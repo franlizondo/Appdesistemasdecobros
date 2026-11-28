@@ -17,6 +17,7 @@ export function OutboxRunner() {
         void printer.printComanda({
           number: result.number, seq: result.seq, type: entry.payload.type,
           tableNumber: entry.payload.table_number ?? null, customerName: entry.payload.customer_name ?? null,
+          phone: entry.payload.customer_phone, address: entry.payload.delivery_address,
           createdAt: new Date(), items: entry.payload.items.map((i) => ({ name: i.name, quantity: i.quantity, notes: i.notes ?? null, toKitchen: i.to_kitchen })),
         })
       }

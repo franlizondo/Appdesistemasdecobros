@@ -49,6 +49,8 @@ export function summaryRows(s: Stats, from: string, to: string): Cell[][] {
     ['Pedidos cobrados', s.orders],
     ['Ticket promedio', Math.round(s.avgTicket)],
     ['Promedio de venta por día trabajado', Math.round(s.avgPerDay)],
+    ['Envíos cobrados (incluidos en ventas)', s.deliveryFees],
+    ['Pedidos hechos por link', s.webOrders],
     ['Costo de lo vendido', s.cost],
     ['Ganancia bruta', s.gross],
     ['Margen promedio %', Math.round(s.grossPct * 10) / 10],
