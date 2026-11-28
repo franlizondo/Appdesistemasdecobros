@@ -1,4 +1,4 @@
-import { EscPos, toBase64 } from './escpos'
+import { EscPos, LINE_WIDTH, toBase64, wrap } from './escpos'
 import type { DeviceSettings } from './device'
 import { dateTime, money } from './format'
 import type { OrderType, PaymentMethod } from './types'
@@ -44,7 +44,9 @@ export function buildComanda(d: ComandaData, device: DeviceSettings): Uint8Array
     for (const it of items) {
       p.size(1, 2).bold(true).wrapped(`${it.quantity} x ${it.name}`, '    ')
       if (it.notes) {
-        p.size(1, 1).bold(true).invert(true).text(' NOTA ').invert(false).text(' ').wrapped(it.notes, '      ')
+        const noteLines = wrap(it.notes, LINE_WIDTH - 7)
+        p.size(1, 1).bold(true).invert(true).text(' NOTA ').invert(false).line(' ' + noteLines[0])
+        for (const l of noteLines.slice(1)) p.line('       ' + l)
       }
       p.bold(false).size(1, 1)
     }

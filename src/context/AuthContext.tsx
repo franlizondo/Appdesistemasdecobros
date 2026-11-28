@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { supabase, errorMessage, isNetworkError } from '../lib/supabase'
 import type { Profile } from '../lib/types'
@@ -23,6 +23,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(null)
   const [loading, setLoading] = useState(true)
   const [profileError, setProfileError] = useState<string | null>(null)
+  const profileId = useRef<string | null>(null)
 
   const loadProfile = useCallback(async (s: Session | null) => {
     if (!s) {
@@ -30,7 +31,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return
     }
     const cached = readJSON<Profile | null>(PROFILE_KEY, null)
-    if (cached && cached.id === s.user.id) setProfile(cached)
+    if (cached && cached.id === s.user.id) {
+      profileId.current = cached.id
+      setProfile(cached)
+    }
     const { data, error } = await supabase.from('profiles').select('*').eq('id', s.user.id).maybeSingle()
     if (error) {
       // Sin internet: seguimos con el perfil guardado
@@ -43,6 +47,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return
     }
     setProfileError(null)
+    profileId.current = (data as Profile).id
     setProfile(data as Profile)
     writeJSON(PROFILE_KEY, data)
   }, [])
@@ -57,7 +62,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })
     const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
       setSession(s)
-      if (event === 'SIGNED_IN' || event === 'SIGNED_OUT' || event === 'USER_UPDATED') void loadProfile(s)
+      if (event === 'SIGNED_OUT') {
+        profileId.current = null
+        setProfile(null)
+      } else if ((event === 'SIGNED_IN' || event === 'USER_UPDATED') && s && s.user.id !== profileId.current) {
+        // Usuario nuevo en este dispositivo: esperar a saber su rol antes de mostrar pantallas
+        setLoading(true)
+        setTimeout(() => {
+          void loadProfile(s).finally(() => setLoading(false))
+        }, 0)
+      }
     })
     return () => {
       alive = false
