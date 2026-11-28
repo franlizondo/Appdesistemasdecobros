@@ -71,6 +71,10 @@ if (!only || only === '4') {
   check(true, 'costo recalculado a 2.380 al subir la carne')
   // Gastos
   await p.goto(`${BASE}/gastos`)
+  await p.getByText('Total del mes').waitFor()
+  await p.waitForTimeout(800)
+  const parseTotal = async () => Number((await p.getByText('Total del mes').locator('..').innerText()).replace(/[^\d]/g, ''))
+  const before = await parseTotal()
   for (const [cat, amount, desc] of [['Alquiler', '350000', 'Alquiler del local'], ['Mercadería', '82.500', 'Carnicería']]) {
     await p.getByRole('button', { name: 'Cargar gasto' }).click()
     const g = p.getByRole('dialog')
@@ -80,8 +84,9 @@ if (!only || only === '4') {
     await g.getByRole('button', { name: 'Guardar' }).click()
     await p.getByText(desc).waitFor()
   }
-  const tot = await p.getByText('Total del mes').locator('..').innerText()
-  check(tot.includes('432.500'), `total gastos 432.500 (vio ${tot.replace(/\n/g, ' ')})`)
+  await p.waitForTimeout(500)
+  const after = await parseTotal()
+  check(after - before === 432500, `los gastos suman 432.500 (antes ${before}, después ${after})`)
   await shot(p, 'gastos')
 }
 
