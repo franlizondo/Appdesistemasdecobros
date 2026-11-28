@@ -53,7 +53,7 @@ export default function SettingsPage() {
           checked={device.soundEnabled}
           onChange={(v) => setDevice({ soundEnabled: v })}
         />
-        <Button variant="secondary" icon="volume" onClick={async () => { await unlockAudio(); if (device.mode === 'cocina') { playNewOrder() } else { playReady() } }}>
+        <Button variant="secondary" icon="volume" onClick={async () => { await unlockAudio(); if (device.mode === 'cocina') { await playNewOrder() } else { await playReady() } }}>
           Probar sonido
         </Button>
       </Section>

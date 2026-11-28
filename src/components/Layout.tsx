@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { audioUnlocked, unlockAudio } from '../lib/sound'
 import { NavLink, useLocation } from 'react-router'
 import { useAuth } from '../context/AuthContext'
 import { useApp } from '../context/AppContext'
@@ -25,6 +26,14 @@ export function Layout({ children }: { children: ReactNode }) {
   const { isOwner, profile } = useAuth()
   const { settings } = useApp()
   const [moreOpen, setMoreOpen] = useState(false)
+  // Los navegadores solo permiten sonidos después de un toque: lo aprovechamos para habilitarlos
+  useEffect(() => {
+    const onTouch = () => {
+      if (!audioUnlocked()) void unlockAudio()
+    }
+    window.addEventListener('pointerdown', onTouch)
+    return () => window.removeEventListener('pointerdown', onTouch)
+  }, [])
   const loc = useLocation()
   const items = NAV.filter((n) => !n.owner || isOwner)
   const mainMobile = items.filter((n) => ['/panel', '/caja', '/cocina', '/cierre'].includes(n.to)).slice(0, 4)

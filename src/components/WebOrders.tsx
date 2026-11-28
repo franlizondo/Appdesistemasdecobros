@@ -183,7 +183,7 @@ export function WebOrdersNotifier() {
     const fresh = data.filter((d) => !known.current!.has(d.id))
     known.current = new Set(ids)
     if (!fresh.length) return
-    if (device.soundEnabled) playNewOrder()
+    if (device.soundEnabled) void playNewOrder()
     window.dispatchEvent(new Event('bar:refresh'))
     for (const f of fresh) {
       toast({

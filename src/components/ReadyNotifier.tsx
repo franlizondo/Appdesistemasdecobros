@@ -44,7 +44,7 @@ export function ReadyNotifier() {
         duration: 15000,
       })
     }
-    if (device.soundEnabled) playReady()
+    if (device.soundEnabled) void playReady()
   }, [toast, navigate, device.soundEnabled, settings.bar_name])
 
   const isCaja = device.mode === 'caja'

@@ -30,12 +30,25 @@ export default function KitchenPage({ fullscreen = false }: { fullscreen?: boole
   const [soundOn, setSoundOn] = useState(audioUnlocked())
   const [now, setNow] = useState(Date.now())
   const [fresh, setFresh] = useState<Set<string>>(new Set())
+  const [alertFlash, setAlertFlash] = useState(false)
   const seen = useRef<Set<string> | null>(null)
   const wake = useWakeLock(true)
 
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000)
+    const t = setInterval(() => {
+      setNow(Date.now())
+      setSoundOn(audioUnlocked())
+    }, 1000)
     return () => clearInterval(t)
+  }, [])
+
+  // Cualquier toque en la pantalla vuelve a habilitar el sonido (los celulares lo "duermen")
+  useEffect(() => {
+    const onTouch = () => {
+      if (!audioUnlocked()) void unlockAudio().then(setSoundOn)
+    }
+    window.addEventListener('pointerdown', onTouch)
+    return () => window.removeEventListener('pointerdown', onTouch)
   }, [])
 
   const load = useCallback(async () => {
@@ -69,7 +82,9 @@ export default function KitchenPage({ fullscreen = false }: { fullscreen?: boole
       const nuevos = active.filter((id) => !seen.current!.has(id))
       list.forEach((x) => seen.current!.add(x.id))
       if (nuevos.length) {
-        if (device.soundEnabled) playNewOrder()
+        if (device.soundEnabled) void playNewOrder().then((ok) => { if (!ok) setSoundOn(false) })
+        setAlertFlash(true)
+        setTimeout(() => setAlertFlash(false), 3500)
         setFresh((f) => new Set([...f, ...nuevos]))
         setTimeout(() => setFresh((f) => new Set([...f].filter((id) => !nuevos.includes(id)))), 4000)
       }
@@ -111,7 +126,8 @@ export default function KitchenPage({ fullscreen = false }: { fullscreen?: boole
     setSoundOn(ok)
     if (ok) {
       setDevice({ soundEnabled: true })
-      playNewOrder()
+      const played = await playNewOrder()
+      if (!played) toast({ type: 'warning', title: 'El navegador no dejó reproducir el sonido', message: 'Subí el volumen multimedia, sacá el modo silencio y tocá de nuevo.' })
     } else toast({ type: 'error', title: 'No se pudo activar el sonido', message: 'Subí el volumen del dispositivo y probá de nuevo.' })
   }
 
@@ -144,6 +160,11 @@ export default function KitchenPage({ fullscreen = false }: { fullscreen?: boole
 
   return (
     <div className={fullscreen ? 'flex min-h-dvh flex-col' : ''}>
+      {alertFlash && (
+        <div className="pointer-events-none fixed inset-0 z-[90] animate-pulse border-[14px] border-accent bg-accent/15">
+          <p className="absolute inset-x-0 top-1/3 text-center text-5xl font-black text-accent drop-shadow-lg">¡PEDIDO NUEVO!</p>
+        </div>
+      )}
       {header}
       {fullscreen && <OfflineBanner />}
       {!soundOn && (
