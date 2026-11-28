@@ -6,6 +6,7 @@ import { useRealtime } from '../hooks/useRealtime'
 import { Badge, Button, Empty, Loading, PageHeader } from '../components/ui'
 import { Icon } from '../components/Icon'
 import { WebOrdersPanel } from '../components/WebOrders'
+import { ShareOrderLinkModal } from '../components/ShareOrderLink'
 import { supabase, errorMessage, fetchAll } from '../lib/supabase'
 import { elapsed, money, time } from '../lib/format'
 import { labelOf, normalizeOrder, TICKET_STATUS } from '../lib/orders'
@@ -24,6 +25,7 @@ export default function OpenOrdersPage() {
   const [units, setUnits] = useState<Map<string, number>>(() => new Map(readJSON<[string, number][]>('bar.openUnits', [])))
   const [loaded, setLoaded] = useState(false)
   const [filter, setFilter] = useState<Filter>('todos')
+  const [shareOpen, setShareOpen] = useState(false)
   const [outbox, setOutbox] = useState<OutboxEntry[]>(getOutbox)
   const [, tick] = useState(0)
 
@@ -89,9 +91,14 @@ export default function OpenOrdersPage() {
         title="Pedidos abiertos"
         subtitle={orders.length ? `${orders.length} abierto${orders.length === 1 ? '' : 's'} · ${money(totalOpen)} sin cobrar` : 'No hay cuentas abiertas'}
         actions={
-          <Button size="xl" icon="plus" onClick={() => navigate('/caja/nuevo')} className="w-full sm:w-auto">
-            Nuevo pedido
-          </Button>
+          <>
+            <Button size="xl" variant="secondary" icon="note" onClick={() => setShareOpen(true)} className="flex-1 sm:flex-none">
+              Link para clientes
+            </Button>
+            <Button size="xl" icon="plus" onClick={() => navigate('/caja/nuevo')} className="flex-1 sm:flex-none">
+              Nuevo pedido
+            </Button>
+          </>
         }
       />
 
@@ -176,6 +183,7 @@ export default function OpenOrdersPage() {
           })}
         </div>
       )}
+      <ShareOrderLinkModal open={shareOpen} onClose={() => setShareOpen(false)} />
     </div>
   )
 }

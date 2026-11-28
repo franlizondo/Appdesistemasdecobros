@@ -8,6 +8,7 @@ import { Badge, Button, Field, PageHeader, Segmented, Toggle } from '../componen
 import { Icon, type IconName } from '../components/Icon'
 import { supabase, errorMessage } from '../lib/supabase'
 import { playNewOrder, playReady, unlockAudio } from '../lib/sound'
+import { orderLink, orderLinkMessage, ShareOrderLinkModal } from '../components/ShareOrderLink'
 import type { Profile, Settings } from '../lib/types'
 
 function Section({ title, icon, children, badge }: { title: string; icon: IconName; children: ReactNode; badge?: ReactNode }) {
@@ -91,7 +92,7 @@ export default function SettingsPage() {
       )}
 
       {isOwner && <BarSettings />}
-      {isOwner && <OnlineOrdersSettings />}
+      {isOwner ? <OnlineOrdersSettings /> : <ShareLinkSection />}
       {isOwner && <UsersSection />}
 
       <Section title="Mi cuenta" icon="users">
@@ -241,8 +242,8 @@ function OnlineOrdersSettings() {
     online_orders_enabled: settings.online_orders_enabled, delivery_enabled: settings.delivery_enabled,
     delivery_fee: String(settings.delivery_fee || ''), whatsapp_number: settings.whatsapp_number, transfer_info: settings.transfer_info,
   }), [settings])
-  const link = `${window.location.origin}/pedir`
-  const message = `¡Hola! 👋 Gracias por escribir a ${settings.bar_name}. Hacé tu pedido acá y te confirmamos al toque: ${link}`
+  const link = orderLink()
+  const message = orderLinkMessage(settings.bar_name)
 
   const save = async (patch: Partial<typeof form> = {}) => {
     const next = { ...form, ...patch }
@@ -306,6 +307,17 @@ function OnlineOrdersSettings() {
         <pre className="mt-2 whitespace-pre-wrap rounded-xl bg-surface-2 p-3 font-sans text-sm">{message}</pre>
         <Button className="mt-2" variant="secondary" onClick={() => copy(message, 'mensaje')}>Copiar mensaje</Button>
       </div>
+    </Section>
+  )
+}
+
+function ShareLinkSection() {
+  const [open, setOpen] = useState(false)
+  return (
+    <Section title="Link de pedidos para clientes" icon="bag">
+      <p className="text-ink-2">Mandale a un cliente el link para que haga su pedido desde el celular.</p>
+      <Button size="lg" icon="note" onClick={() => setOpen(true)}>Mandar link por WhatsApp</Button>
+      <ShareOrderLinkModal open={open} onClose={() => setOpen(false)} />
     </Section>
   )
 }
