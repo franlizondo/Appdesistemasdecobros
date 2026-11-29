@@ -47,3 +47,12 @@ describe('números de WhatsApp', () => {
     expect(waLink('1122334455', 'Hola!')).toBe('https://wa.me/5491122334455?text=Hola!')
   })
 })
+
+import { isPreviewHost } from '../src/components/ShareOrderLink'
+describe('direcciones de Vercel', () => {
+  it('detecta las direcciones de prueba', () => {
+    expect(isPreviewHost('appdesistemasdecobros-qsjy-git-claude-bar-mana-972930-fran-c0eb.vercel.app')).toBe(true)
+    expect(isPreviewHost('appdesistemasdecobros-qsjy.vercel.app')).toBe(false)
+    expect(isPreviewHost('labarra.com.ar')).toBe(false)
+  })
+})

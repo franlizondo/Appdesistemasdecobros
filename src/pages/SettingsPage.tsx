@@ -8,7 +8,7 @@ import { Badge, Button, Field, PageHeader, Segmented, Toggle } from '../componen
 import { Icon, type IconName } from '../components/Icon'
 import { supabase, errorMessage } from '../lib/supabase'
 import { playNewOrder, playReady, unlockAudio } from '../lib/sound'
-import { orderLink, orderLinkMessage, ShareOrderLinkModal } from '../components/ShareOrderLink'
+import { orderLink, orderLinkMessage, PreviewHostWarning, ShareOrderLinkModal } from '../components/ShareOrderLink'
 import type { Profile, Settings } from '../lib/types'
 
 function Section({ title, icon, children, badge }: { title: string; icon: IconName; children: ReactNode; badge?: ReactNode }) {
@@ -271,6 +271,7 @@ function OnlineOrdersSettings() {
 
   return (
     <Section title="Pedidos por link (WhatsApp)" icon="bag" badge={<Badge tone={form.online_orders_enabled ? 'success' : 'neutral'}>{form.online_orders_enabled ? 'Activado' : 'Pausado'}</Badge>}>
+      <PreviewHostWarning />
       <p className="text-ink-2">Tus clientes abren este link, eligen del menú y el pedido te llega a la caja con sonido para que lo aceptes.</p>
       <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-surface-2 p-3">
         <code className="min-w-0 flex-1 truncate text-lg font-semibold text-accent">{link}</code>

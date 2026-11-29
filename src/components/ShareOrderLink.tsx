@@ -5,6 +5,24 @@ import { Badge, Button, Field, Modal } from './ui'
 import { Icon } from './Icon'
 import { normalizeArPhone, openWhatsApp } from '../lib/whatsapp'
 
+/** ¿La app está abierta desde una dirección de prueba de Vercel (las que piden cuenta de Vercel)? */
+export function isPreviewHost(host = window.location.hostname): boolean {
+  return host.endsWith('.vercel.app') && host.includes('-git-')
+}
+
+export function PreviewHostWarning() {
+  if (!isPreviewHost()) return null
+  return (
+    <div className="mb-4 rounded-xl border border-danger/50 bg-danger-soft p-3 text-danger">
+      <p className="font-bold">⚠️ Estás usando una dirección de prueba</p>
+      <p className="mt-1 text-sm">
+        Este link les pide a los clientes una cuenta de Vercel. Abrí la app desde la dirección corta (Vercel → tu proyecto → Overview → Domains),
+        instalala de nuevo desde ahí, o desactivá la protección en Vercel → Settings → Deployment Protection.
+      </p>
+    </div>
+  )
+}
+
 export function orderLink() {
   return `${window.location.origin}/pedir`
 }
@@ -42,6 +60,7 @@ export function ShareOrderLinkModal({ open, onClose }: { open: boolean; onClose:
 
   return (
     <Modal open={open} onClose={onClose} title="Link de pedidos para clientes">
+      <PreviewHostWarning />
       {!settings.online_orders_enabled && (
         <p className="mb-4 rounded-xl bg-warn-soft p-3 font-semibold text-warn">
           Ojo: los pedidos por link están pausados. El cliente va a ver un aviso para escribirte por WhatsApp. El dueño lo activa en Ajustes.
